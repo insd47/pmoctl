@@ -77,10 +77,8 @@ impl Key {
             .map(ConsumerKey::from)
             .map(|key| format!("{key:?}"));
 
-        let names: BTreeSet<String> = aliases
-            .chain(consumers)
-            .filter(|name| name.parse::<Key>().is_ok())
-            .collect();
+        let stored_as_consumer = |name: &String| matches!(name.parse::<Key>(), Ok(Key::Consumer(_)));
+        let names: BTreeSet<String> = aliases.chain(consumers).filter(stored_as_consumer).collect();
         names.into_iter()
     }
 

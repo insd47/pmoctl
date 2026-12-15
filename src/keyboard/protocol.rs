@@ -28,6 +28,10 @@ pub const SLOTS: u8 = 128;
 pub const SLOT_BYTES: usize = 3;
 pub const LAYER_BYTES: usize = SLOTS as usize * SLOT_BYTES;
 
+// The P75 on firmware v1.15 drops single-slot writes; the web driver rewrites all four layers for it instead.
+pub const P75_PRODUCT_ID: u16 = 0x302B;
+pub const P75_FIRMWARE_WITHOUT_SLOT_WRITES: u16 = 0x0115;
+
 pub const KEYBOARD_KEY: u8 = 0x10;
 pub const CONSUMER_KEY: u8 = 0x30;
 

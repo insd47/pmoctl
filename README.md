@@ -16,7 +16,8 @@ operating system or automation tool.
 - macOS, Windows or Linux. Linux needs a udev rule that gives your user access to the keyboard's hidraw device.
 
 Tested on a PMOKEY Aurora 80 (`36B0:3004`, firmware v1.13) under macOS. The PMO P75, PMO 80 and WAVE 75 use the same
-protocol but are untested.
+protocol but are untested. The P75 on firmware v1.15 ignores single-key writes, so pmoctl refuses `key set` and
+`key reset` there.
 
 > Installing the PMOHUB firmware disables VIA. Get it from the
 > [WOBKEY wiki](https://wiki.wobkey.com/en/Products/PMOKEY-Aurora-80/Driver-Firmware), hold Esc while plugging the

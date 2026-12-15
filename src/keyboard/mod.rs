@@ -2,8 +2,8 @@ use anyhow::{Context, Result, bail};
 use hidapi::{DeviceInfo, HidApi, MAX_REPORT_DESCRIPTOR_SIZE};
 use link::Link;
 use protocol::{
-    GET_FACTORY_LAYER, GET_INFO, GET_LAYER, GET_SETTINGS, LAYER_BYTES, SET_LAYER, SET_SETTINGS,
-    SETTINGS_LAYOUT_VERSION, SLOT_BYTES, USAGE, USAGE_PAGE, VENDOR_ID,
+    GET_FACTORY_LAYER, GET_INFO, GET_LAYER, GET_SETTINGS, HEADER_BYTES, LAYER_BYTES, P75_FIRMWARE_WITHOUT_SLOT_WRITES,
+    P75_PRODUCT_ID, SET_LAYER, SET_SETTINGS, SETTINGS_LAYOUT_VERSION, SLOT_BYTES, USAGE, USAGE_PAGE, VENDOR_ID,
 };
 
 pub use info::Info;
@@ -84,6 +84,13 @@ impl Keyboard {
     }
 
     pub fn set_key(&self, position: Position, key: Key) -> Result<()> {
+        let Info {
+            product_id, firmware, ..
+        } = &self.info;
+        if (*product_id, firmware.0) == (P75_PRODUCT_ID, P75_FIRMWARE_WITHOUT_SLOT_WRITES) {
+            bail!("the P75 on firmware {firmware} does not take single-key writes; use the PMOHUB app");
+        }
+
         let (command, offset) = (SET_LAYER + 2 * position.layer.0, Keyboard::offset(position));
         self.link.session(|link| link.write(command, offset, &key.encode()))
     }
@@ -97,7 +104,9 @@ impl Keyboard {
 
         let mut descriptor = [0; MAX_REPORT_DESCRIPTOR_SIZE];
         let length = device.get_report_descriptor(&mut descriptor)?;
-        let report_bytes = descriptor::output_bytes(&descriptor[..length]).context("no output report to write to")?;
+        let report_bytes = descriptor::output_bytes(&descriptor[..length])
+            .filter(|&bytes| bytes > HEADER_BYTES)
+            .context("the interface has no output report large enough for the protocol")?;
 
         let link = Link::new(device, report_bytes);
         let info = Info::parse(&link.session(|link| link.read(GET_INFO, 0))?);

@@ -34,7 +34,9 @@ The VIA firmware answers every frame on the same interface by turning its first 
 | `0x1A` + 2n / `0x1B` + 2n | read / write user layer n (0–3) | 384 bytes each |
 
 The web driver wraps every operation in a session, and so does pmoctl, sending the stop command even when the work
-fails. Any offset and length inside a block may be read or written, so a single key slot is one 3-byte request.
+fails. Any offset and length inside a block may be read or written, so a single key slot is one 3-byte request. The
+exception the web driver names is the P75 (`36B0:302B`) on firmware v1.15, where it rewrites all four layers from the
+factory layers instead of writing one slot.
 
 The web driver also uses commands for macros (`0x2C`/`0x2D`), per-key colors (`0x22`–`0x2B`), real-time lighting
 (`0x2E`/`0x2F`), battery (`0x30`) and factory reset (`0x31`). pmoctl implements none of them and never sends the
