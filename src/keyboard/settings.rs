@@ -1,5 +1,6 @@
 use super::protocol::{
-    BACKLIGHT_SWITCH, LIGHT_OFF, LIGHT_ON, LOGO_SWITCH, OS, OS_MAC, OS_WIN, SETTINGS_BYTES, SIDE_SWITCH,
+    BACKLIGHT_SWITCH, DEEP_SLEEP, LIGHT_OFF, LIGHT_ON, LOGO_SWITCH, NEVER, OS, OS_MAC, OS_WIN, SETTINGS_BYTES,
+    SIDE_SWITCH, SLEEP, SLEEP_BYTES,
 };
 use anyhow::{Result, bail};
 use clap::ValueEnum;
@@ -30,6 +31,29 @@ impl Settings {
 
     pub fn set_light(&mut self, zone: Zone, on: bool) {
         self.0[zone.switch()] = if on { LIGHT_ON } else { LIGHT_OFF };
+    }
+
+    /// Idle seconds before the keyboard sleeps, or `None` when it never does.
+    pub fn sleep(&self) -> Option<u32> {
+        self.seconds(SLEEP)
+    }
+
+    pub fn set_sleep(&mut self, seconds: u32) {
+        let [first, second, third, _] = seconds.min(NEVER - 1).to_le_bytes();
+        self.0[SLEEP..][..SLEEP_BYTES].copy_from_slice(&[first, second, third]);
+    }
+
+    /// Idle seconds before the keyboard sleeps deeply, or `None` when it never does.
+    pub fn deep_sleep(&self) -> Option<u32> {
+        self.seconds(DEEP_SLEEP)
+    }
+
+    fn seconds(&self, at: usize) -> Option<u32> {
+        let [first, second, third] = self.0[at..][..SLEEP_BYTES] else {
+            unreachable!("three bytes")
+        };
+        let seconds = u32::from_le_bytes([first, second, third, 0]);
+        (seconds != NEVER).then_some(seconds)
     }
 }
 
@@ -114,6 +138,17 @@ mod tests {
             .collect();
         assert_eq!(changed, [BACKLIGHT_SWITCH, LOGO_SWITCH, SIDE_SWITCH, OS]);
         assert_eq!(settings.0[3], 0xA0, "brightness survives turning the backlight off");
+    }
+
+    #[test]
+    fn reads_and_writes_sleep_times_in_seconds() {
+        let mut settings = aurora80();
+        assert_eq!((settings.sleep(), settings.deep_sleep()), (Some(180), None));
+
+        settings.set_sleep(600);
+        assert_eq!(settings.0[SLEEP..SLEEP + 3], [0x58, 0x02, 0x00]);
+        assert_eq!(settings.sleep(), Some(600));
+        assert_eq!(settings.deep_sleep(), None, "deep sleep stays untouched");
     }
 
     #[test]

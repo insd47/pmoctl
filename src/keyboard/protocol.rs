@@ -45,8 +45,14 @@ pub const BACKLIGHT_SWITCH: usize = 1;
 pub const LOGO_SWITCH: usize = 11;
 pub const SIDE_SWITCH: usize = 20;
 pub const OS: usize = 39;
+pub const SLEEP: usize = 46;
+pub const DEEP_SLEEP: usize = 49;
 
 pub const LIGHT_ON: u8 = 0;
 pub const LIGHT_OFF: u8 = 1;
 pub const OS_WIN: u8 = 0;
 pub const OS_MAC: u8 = 1;
+
+// Sleep times are seconds in three little-endian bytes; all ones means never.
+pub const SLEEP_BYTES: usize = 3;
+pub const NEVER: u32 = 0xFF_FFFF;

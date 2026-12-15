@@ -45,7 +45,11 @@ pmoctl os get               # win or mac
 pmoctl os set mac           # what Fn+S does; Fn+A switches back to win
 pmoctl light set off        # every light zone off; brightness, effect and color stay stored
 pmoctl light set on         # back to how they were
+pmoctl sleep get            # idle time before the keyboard sleeps, and deep sleep
+pmoctl sleep set 5          # sleep after 5 idle minutes (1 to 60)
 ```
+
+Over USB, sleep does not turn the lights off; it matters for the battery when the keyboard runs wireless.
 
 ### Keys
 
