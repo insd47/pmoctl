@@ -73,7 +73,9 @@ those keyboards.
 | 46–48 | seconds before sleep (LE24) |
 | 49–51 | seconds before deep sleep (LE24); `0xFFFFFF` disables it |
 
-Writing the OS layout switches the key layout at once, and Fn+A and Fn+S change the same byte. The light switches were
+Writing the OS layout switches the key layout at once, and Fn+A and Fn+S change the same byte. Sleep times read and
+write as stored; over USB, an Aurora 80 left idle past a one-minute sleep time kept its lights on, so sleep there does
+not turn the lights off and probably only matters on battery. The light switches were
 checked by writing them, and brightness by seeing it survive a switch. The remaining bytes are known only by their names
 in the web driver.
 

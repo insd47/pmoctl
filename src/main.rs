@@ -27,6 +27,9 @@ enum Command {
     /// Read or remap the keys stored on the keyboard
     #[command(subcommand)]
     Key(KeyCommand),
+    /// Read or set how long the keyboard waits idle before it sleeps
+    #[command(subcommand)]
+    Sleep(SleepCommand),
 }
 
 #[derive(Subcommand)]
@@ -63,6 +66,17 @@ enum KeyCommand {
     List { layer: Layer },
     /// Print the key names `key set` accepts
     Names,
+}
+
+#[derive(Subcommand)]
+enum SleepCommand {
+    /// Print the sleep and deep sleep times
+    Get,
+    /// Sleep after this many idle minutes, as the PMOHUB app offers
+    Set {
+        #[arg(value_parser = clap::value_parser!(u32).range(1..=60))]
+        minutes: u32,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, ValueEnum)]
@@ -167,6 +181,22 @@ fn run(cli: Cli) -> Result<()> {
         }
 
         Command::Key(KeyCommand::Names) => unreachable!("handled before opening the keyboard"),
+
+        Command::Sleep(SleepCommand::Get) => {
+            let settings = keyboard.settings()?;
+            let describe = |seconds: Option<u32>| match seconds {
+                Some(seconds) if seconds % 60 == 0 => format!("{} min", seconds / 60),
+                Some(seconds) => format!("{seconds} s"),
+                None => "never".to_owned(),
+            };
+
+            writeln!(out, "{:<11}{}", "sleep", describe(settings.sleep()))?;
+            writeln!(out, "{:<11}{}", "deep sleep", describe(settings.deep_sleep()))?;
+        }
+
+        Command::Sleep(SleepCommand::Set { minutes }) => {
+            keyboard.update(|settings| settings.set_sleep(minutes * 60))?
+        }
     }
 
     Ok(())
