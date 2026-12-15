@@ -6,6 +6,10 @@ description = "Command-line control for PMO keyboards running PMOHUB firmware"
 authors = ["insd47"]
 license = "MIT"
 repository = "https://github.com/insd47/pmoctl"
+readme = "README.md"
+keywords = ["keyboard", "hid", "pmo", "keymap", "cli"]
+categories = ["command-line-utilities", "hardware-support"]
+exclude = [".github", "AGENTS.md"]
 
 [dependencies]
 anyhow = "=1.0.105"
