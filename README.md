@@ -29,6 +29,14 @@ protocol but are untested. The P75 on firmware v1.15 ignores single-key writes, 
 cargo install pmoctl
 ```
 
+`pmoctl completions <shell>` prints a completion script for bash, zsh, fish, PowerShell or elvish. Commands and
+options complete; key names and positions do not.
+
+```sh
+pmoctl completions zsh > ~/.zfunc/_pmoctl     # with ~/.zfunc in fpath before compinit
+pmoctl completions powershell >> $PROFILE     # PowerShell
+```
+
 ## Usage
 
 ```sh

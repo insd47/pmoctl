@@ -1,5 +1,6 @@
 use anyhow::{Result, bail};
-use clap::{Parser, Subcommand, ValueEnum};
+use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
+use clap_complete::Shell;
 use keyboard::{Key, Keyboard, Layer, Os, Position};
 use std::io::{self, Write};
 use std::process::ExitCode;
@@ -30,6 +31,8 @@ enum Command {
     /// Read or set how long the keyboard waits idle before it sleeps
     #[command(subcommand)]
     Sleep(SleepCommand),
+    /// Print a completion script for a shell, such as `pmoctl completions zsh > ~/.zfunc/_pmoctl`
+    Completions { shell: Shell },
 }
 
 #[derive(Subcommand)]
@@ -104,6 +107,11 @@ fn main() -> ExitCode {
 
 fn run(cli: Cli) -> Result<()> {
     let mut out = io::stdout().lock();
+
+    if let Command::Completions { shell } = cli.command {
+        clap_complete::generate(shell, &mut Cli::command(), "pmoctl", &mut out);
+        return Ok(());
+    }
 
     if let Command::Key(KeyCommand::Names) = cli.command {
         writeln!(out, "Keyboard keys, which combine with modifiers as LCtrl+LGui+Q:")?;
@@ -180,8 +188,6 @@ fn run(cli: Cli) -> Result<()> {
             }
         }
 
-        Command::Key(KeyCommand::Names) => unreachable!("handled before opening the keyboard"),
-
         Command::Sleep(SleepCommand::Get) => {
             let settings = keyboard.settings()?;
             let describe = |seconds: Option<u32>| match seconds {
@@ -196,6 +202,10 @@ fn run(cli: Cli) -> Result<()> {
 
         Command::Sleep(SleepCommand::Set { minutes }) => {
             keyboard.update(|settings| settings.set_sleep(minutes * 60))?
+        }
+
+        Command::Key(KeyCommand::Names) | Command::Completions { .. } => {
+            unreachable!("handled before opening the keyboard")
         }
     }
 
