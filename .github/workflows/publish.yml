@@ -26,7 +26,6 @@ jobs:
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
 
-      # cargo publish builds the package to verify it, and hidapi's hidraw backend links against libudev.
       - name: Install libudev
         run: sudo apt-get update && sudo apt-get install -y libudev-dev
 
