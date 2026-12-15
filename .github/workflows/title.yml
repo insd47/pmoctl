@@ -1,6 +1,5 @@
 name: Title
 
-# Not pull_request_target: GitHub blocks it on public repositories by default, and this check only reads the title.
 on:
   pull_request:
     types: [ opened, edited, reopened, synchronize ]
