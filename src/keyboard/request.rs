@@ -1,7 +1,7 @@
-use super::protocol::{HEADER_BYTES, MAGIC, REPORT_BYTES, SUCCESS, VIA_UNHANDLED};
+use super::protocol::{HEADER_BYTES, MAGIC, SUCCESS, VIA_UNHANDLED};
 use anyhow::{Result, anyhow};
 
-// 요청 하나는 `MAGIC command offset(LE16) length` 헤더와, 8번 바이트부터 시작하는 데이터로 이루어집니다.
+// A request is the header `MAGIC command offset(LE16) length`, with any data from byte 8.
 pub struct Request {
     pub command: u8,
     offset: u16,
@@ -10,8 +10,8 @@ pub struct Request {
 
 impl Request {
     pub fn new(command: u8, offset: usize, length: usize) -> Self {
-        let offset = u16::try_from(offset).expect("정보와 설정 블록은 64KiB보다 훨씬 짧습니다");
-        let length = u8::try_from(length).expect("청크 하나는 리포트 하나에 들어갑니다");
+        let offset = u16::try_from(offset).expect("protocol blocks are far shorter than 64 KiB");
+        let length = u8::try_from(length).expect("a chunk fits one report");
         Request {
             command,
             offset,
@@ -19,28 +19,28 @@ impl Request {
         }
     }
 
-    // hidapi는 번호 없는 리포트에도 맨 앞에 리포트 ID 0을 요구합니다.
-    pub fn encode(&self, data: &[u8]) -> [u8; REPORT_BYTES + 1] {
-        let mut report = [0; REPORT_BYTES + 1];
+    // hidapi expects the report ID 0 in front of unnumbered reports.
+    pub fn encode(&self, data: &[u8], report_bytes: usize) -> Vec<u8> {
+        let mut report = vec![0; report_bytes + 1];
         let [offset_low, offset_high] = self.offset.to_le_bytes();
         report[1..6].copy_from_slice(&[MAGIC, self.command, offset_low, offset_high, self.length]);
         report[1 + HEADER_BYTES..][..data.len()].copy_from_slice(data);
         report
     }
 
-    // `None`은 이전 요청에 대한 늦은 응답이므로 건너뛰라는 뜻입니다.
+    // `None` marks a late reply to an earlier request, which the caller skips.
     pub fn accepts(&self, reply: &[u8]) -> Option<Result<()>> {
         let Request { command, offset, .. } = *self;
         let [offset_low, offset_high] = offset.to_le_bytes();
 
         match *reply {
             [VIA_UNHANDLED, echoed, ..] if echoed == command => {
-                Some(Err(anyhow!("PMOHUB 펌웨어가 아닌 VIA 펌웨어가 응답했습니다")))
+                Some(Err(anyhow!("the keyboard runs VIA firmware, not PMOHUB firmware")))
             }
             [MAGIC, echoed, low, high, _, _, _, flag, ..]
                 if echoed == command && low == offset_low && high == offset_high =>
             {
-                let rejected = || anyhow!("키보드가 {command:#04X} 명령을 상태 {flag:#04X}로 거부했습니다");
+                let rejected = || anyhow!("the keyboard rejected command {command:#04X} with status {flag:#04X}");
                 Some((flag == SUCCESS).then_some(()).ok_or_else(rejected))
             }
             _ => None,
@@ -54,9 +54,9 @@ mod tests {
 
     #[test]
     fn encodes_an_offset_past_one_byte_little_endian() {
-        let request = Request::new(0x15, 0x0138, 8);
-        let report = request.encode(&[1, 2, 3, 4, 5, 6, 7, 8]);
+        let report = Request::new(0x15, 0x0138, 8).encode(&[1, 2, 3, 4, 5, 6, 7, 8], 64);
 
+        assert_eq!(report.len(), 65);
         assert_eq!(report[..6], [0x00, MAGIC, 0x15, 0x38, 0x01, 8]);
         assert_eq!(report[9..17], [1, 2, 3, 4, 5, 6, 7, 8]);
         assert!(report[17..].iter().all(|&byte| byte == 0));
@@ -64,10 +64,10 @@ mod tests {
 
     #[test]
     fn a_full_chunk_fills_the_report() {
-        let request = Request::new(0x15, 0, REPORT_BYTES - HEADER_BYTES);
-        let report = request.encode(&[0xEE; REPORT_BYTES - HEADER_BYTES]);
+        let report = Request::new(0x15, 0, 24).encode(&[0xEE; 24], 32);
 
-        assert_eq!(report[REPORT_BYTES], 0xEE);
+        assert_eq!(report.len(), 33);
+        assert_eq!(report[32], 0xEE);
     }
 
     #[test]

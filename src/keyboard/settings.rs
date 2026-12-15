@@ -5,7 +5,7 @@ use anyhow::{Result, bail};
 use clap::ValueEnum;
 use std::fmt;
 
-// 바꾸는 필드만 해석하고, 나머지 바이트는 읽은 그대로 다시 씁니다.
+// Only the fields pmoctl changes are interpreted; every other byte is written back as it was read.
 pub struct Settings(pub [u8; SETTINGS_BYTES]);
 
 impl Settings {
@@ -13,7 +13,7 @@ impl Settings {
         match self.0[OS] {
             OS_WIN => Ok(Os::Win),
             OS_MAC => Ok(Os::Mac),
-            value => bail!("알 수 없는 OS 배열 값 {value}입니다"),
+            value => bail!("unknown OS layout value {value}"),
         }
     }
 
@@ -48,7 +48,7 @@ impl fmt::Display for Os {
     }
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Zone {
     Backlight,
     Logo,
@@ -56,8 +56,6 @@ pub enum Zone {
 }
 
 impl Zone {
-    pub const ALL: [Zone; 3] = [Zone::Backlight, Zone::Logo, Zone::Side];
-
     fn switch(self) -> usize {
         match self {
             Zone::Backlight => BACKLIGHT_SWITCH,
@@ -81,7 +79,9 @@ impl fmt::Display for Zone {
 mod tests {
     use super::*;
 
-    // Aurora 80(펌웨어 0x0113, 프로토콜 3)에서 Mac 배열에 조명을 모두 켠 상태로 읽은 값입니다.
+    const ZONES: [Zone; 3] = [Zone::Backlight, Zone::Logo, Zone::Side];
+
+    // Read from an Aurora 80 (firmware v1.13, protocol 3) in macOS layout with every light on.
     fn aurora80() -> Settings {
         let mut block = [0; SETTINGS_BYTES];
         block[..30].copy_from_slice(&[
@@ -98,7 +98,7 @@ mod tests {
         let settings = aurora80();
 
         assert_eq!(settings.os().unwrap(), Os::Mac);
-        assert!(Zone::ALL.iter().all(|&zone| settings.light(zone)));
+        assert!(ZONES.iter().all(|&zone| settings.light(zone)));
     }
 
     #[test]
@@ -107,7 +107,7 @@ mod tests {
         let before = settings.0;
 
         settings.set_os(Os::Win);
-        Zone::ALL.iter().for_each(|&zone| settings.set_light(zone, false));
+        ZONES.iter().for_each(|&zone| settings.set_light(zone, false));
 
         let changed: Vec<usize> = (0..SETTINGS_BYTES)
             .filter(|&index| settings.0[index] != before[index])
