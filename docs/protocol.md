@@ -1,54 +1,89 @@
-# PMOHUB 프로토콜
+# The PMOHUB protocol
 
-PMOHUB 펌웨어는 Raw HID 인터페이스(usage page `0xFF60`, usage `0x61`)로 제조사 전용 프로토콜을 사용합니다. 제조사는 이 프로토콜을 RDR이라고 부릅니다. 아래 값은 [pmohub.cn](https://pmohub.cn/) 웹 드라이버의 JavaScript에서 확인했고, Aurora 80(펌웨어 `0x0113`, 프로토콜 3)에 유선으로 연결해 검증했습니다.
+PMOHUB firmware speaks a vendor protocol, which the vendor calls RDR, over the keyboard's raw HID interface (usage page
+`0xFF60`, usage `0x61`). The values below come from the JavaScript of the [pmohub.cn](https://pmohub.cn/) web driver.
+Unless a line says otherwise, they were also checked on an Aurora 80 (firmware v1.13, protocol 3) over USB.
 
-## 프레임
+## Frames
 
-리포트는 64바이트입니다.
+A report is 64 bytes over USB. The web driver reads 32-byte reports through the 2.4G receiver (`36B0:3002`); pmoctl
+takes the size from the HID report descriptor, but has not been tested on the receiver.
 
-| 바이트 | 요청 | 응답 |
+| Byte | Request | Reply |
 |---|---|---|
 | 0 | `0xAA` | `0xAA` |
-| 1 | 명령 | 명령 그대로 |
-| 2–3 | 블록 안의 오프셋 (LE16) | 오프셋 그대로 |
-| 4 | 이번 청크의 길이 | 길이 그대로 |
-| 7 | | 성공 `0x55`, 실패 `0x0F` |
-| 8– | 쓸 데이터 | 읽은 데이터 |
+| 1 | command | the same command |
+| 2–3 | offset into the block (LE16) | the same offset |
+| 4 | length of this chunk | the same length |
+| 7 | | `0x55` on success, `0x0F` on failure |
+| 8– | data to write | data read |
 
-한 청크에는 데이터가 최대 56바이트 들어가므로, 64바이트 블록은 오프셋 0과 56의 두 요청으로 나누어 주고받습니다.
+A chunk carries at most the report size minus 8 bytes: 56 over USB, 24 through the receiver. Longer blocks travel as
+several requests at increasing offsets.
 
-VIA 펌웨어는 같은 인터페이스에서 이 프레임을 알 수 없는 명령으로 보고 첫 바이트를 `0xFF`로 바꿔 돌려줍니다.
+The VIA firmware answers every frame on the same interface by turning its first byte into `0xFF`.
 
-## 명령
+## Commands
 
-| 명령 | 이름 | 크기 |
+| Command | Meaning | Block |
 |---|---|---|
-| `0x10` | 세션 시작 | |
-| `0x11` | 세션 종료 | |
-| `0x12` | 기기 정보 읽기 | 56바이트 |
-| `0x14` | 설정 블록 읽기 | 64바이트 |
-| `0x15` | 설정 블록 쓰기 | 64바이트 |
+| `0x10` / `0x11` | start / stop a session | |
+| `0x12` | read device info | 56 bytes |
+| `0x14` / `0x15` | read / write the settings block | 64 bytes |
+| `0x16`–`0x19` | read factory layers 0–3 | 384 bytes each |
+| `0x1A` + 2n / `0x1B` + 2n | read / write user layer n (0–3) | 384 bytes each |
 
-웹 드라이버는 모든 작업을 시작과 종료 사이에서 실행합니다. `pmoctl`도 같은 순서를 지키고, 작업이 실패해도 종료 명령을 보냅니다.
+The web driver wraps every operation in a session, and so does pmoctl, sending the stop command even when the work
+fails. Any offset and length inside a block may be read or written, so a single key slot is one 3-byte request.
 
-기기 정보에서 바이트 2–3은 VID, 4–5는 PID, 6–7은 펌웨어 버전(모두 LE16), 8은 프로토콜 버전입니다.
+The web driver also uses commands for macros (`0x2C`/`0x2D`), per-key colors (`0x22`–`0x2B`), real-time lighting
+(`0x2E`/`0x2F`), battery (`0x30`) and factory reset (`0x31`). pmoctl implements none of them and never sends the
+factory reset.
 
-## 설정 블록
+## Device info
 
-설정 블록의 구조는 프로토콜 버전 2부터 아래와 같습니다. 버전 1은 같은 값을 다른 위치에 두므로, `pmoctl`은 버전 1 키보드를 거부합니다.
-
-| 바이트 | 값 |
+| Byte | Value |
 |---|---|
-| 1 | 백라이트 스위치. 0이면 켜짐, 1이면 꺼짐 |
-| 3 | 백라이트 밝기 |
-| 11 | 로고 조명 스위치 |
-| 13 | 로고 조명 밝기 |
-| 20 | 측면 조명 스위치 |
-| 22 | 측면 조명 밝기 |
-| 38 | NKRO |
-| 39 | OS 배열. 0이면 Windows, 1이면 Mac |
-| 40 | Win 키 잠금 |
-| 46–48 | 절전까지의 시간(초, LE24) |
-| 49–51 | 깊은 절전까지의 시간(초, LE24). `0xFFFFFF`는 사용하지 않음 |
+| 2–3 | vendor ID (LE16) |
+| 4–5 | product ID (LE16) |
+| 6–7 | firmware (LE16), written as hexadecimal digits: `0x0113` is v1.13 |
+| 8 | protocol version |
+| 14 | 1 when the keyboard has a backlight |
+| 19 | 1 when the keyboard has a logo light |
+| 25 | 1 when the keyboard has side lights |
 
-OS 배열 값을 쓰면 키보드는 곧바로 그 배열로 동작하고, Fn+A와 Fn+S는 같은 값을 바꿉니다. 조명 스위치도 값을 써서 동작을 확인했습니다. 밝기는 스위치를 바꿔도 값이 유지되는 것만 확인했고, 나머지 값은 웹 드라이버에 붙은 이름으로만 확인했습니다.
+## Settings block
+
+From protocol version 2 the block is laid out as below. Version 1 keeps the same values elsewhere, so pmoctl refuses
+those keyboards.
+
+| Byte | Value |
+|---|---|
+| 1 | backlight switch: 0 on, 1 off |
+| 3 | backlight brightness |
+| 11 | logo light switch |
+| 13 | logo light brightness |
+| 20 | side light switch |
+| 22 | side light brightness |
+| 38 | NKRO |
+| 39 | OS layout: 0 Windows, 1 macOS |
+| 40 | Windows key lock |
+| 46–48 | seconds before sleep (LE24) |
+| 49–51 | seconds before deep sleep (LE24); `0xFFFFFF` disables it |
+
+Writing the OS layout switches the key layout at once, and Fn+A and Fn+S change the same byte. The light switches were
+checked by writing them, and brightness by seeing it survive a switch. The remaining bytes are known only by their names
+in the web driver.
+
+## Key slots
+
+A layer is 128 slots of 3 bytes in switch-matrix order, so slot = row × 16 + column. The first byte gives the kind:
+
+| Kind | Bytes 1–2 |
+|---|---|
+| `0x10` keyboard key | modifier mask (bit 0 LCtrl … bit 3 LGui, bit 4 RCtrl … bit 7 RGui), then the HID keyboard usage. A lone modifier is stored as its mask with usage 0. |
+| `0x30` media key | the HID Consumer usage (LE16) |
+| `0x50` vendor function | function number, then 0. `0x50 0x02` is the Fn key; the rest (Bluetooth, 2.4G, USB, Win/Mac, lighting) are not decoded. |
+
+An empty slot is `00 00 00`. Unlike the VIA firmware, PMOHUB firmware does not keep a separate macOS layer: layer 0 is
+the base layer for both layouts and layer 1 is the Fn layer. Layers 2 and 3 come as copies of layer 0.
