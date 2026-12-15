@@ -1,5 +1,5 @@
 [workspace]
-release_always = true
+release_always = false
 release_commits = "^(feat|fix|perf|revert)|^[a-z]+(\\(.+\\))?!:"
 pr_labels = ["release"]
 
