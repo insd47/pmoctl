@@ -58,11 +58,18 @@ impl Keyboard {
         self.link.session(|link| link.read(GET_SETTINGS, 0).map(Settings))
     }
 
-    /// Reads the settings block, lets `change` edit it, and writes the whole block back.
+    /// Reads the settings block, lets `change` edit it, and writes the whole block back if anything changed.
     pub fn update(&self, change: impl FnOnce(&mut Settings)) -> Result<()> {
         self.link.session(|link| {
             let mut settings = Settings(link.read(GET_SETTINGS, 0)?);
+            let before = settings.0;
             change(&mut settings);
+
+            // The block lives in the keyboard's flash; rewriting an unchanged block only wears it.
+            if settings.0 == before {
+                return Ok(());
+            }
+
             link.write(SET_SETTINGS, 0, &settings.0)
         })
     }
@@ -91,8 +98,17 @@ impl Keyboard {
             bail!("the P75 on firmware {firmware} does not take single-key writes; use the PMOHUB app");
         }
 
-        let (command, offset) = (SET_LAYER + 2 * position.layer.0, Keyboard::offset(position));
-        self.link.session(|link| link.write(command, offset, &key.encode()))
+        let offset = Keyboard::offset(position);
+        let (get, set) = (GET_LAYER + 2 * position.layer.0, SET_LAYER + 2 * position.layer.0);
+
+        self.link.session(|link| {
+            let current: [u8; SLOT_BYTES] = link.read(get, offset)?;
+            if current == key.encode() {
+                return Ok(());
+            }
+
+            link.write(set, offset, &key.encode())
+        })
     }
 
     fn offset(position: Position) -> usize {
