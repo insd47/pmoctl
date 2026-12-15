@@ -1,10 +1,12 @@
-use anyhow::Result;
+use anyhow::{Result, bail};
 use clap::{Parser, Subcommand, ValueEnum};
-use keyboard::{Keyboard, Os, Zone};
+use keyboard::{Key, Keyboard, Layer, Os, Position};
+use std::io::{self, Write};
+use std::process::ExitCode;
 
 mod keyboard;
 
-/// PMOHUB 펌웨어를 쓰는 PMO 키보드를 제어합니다
+/// Control a PMO keyboard running PMOHUB firmware
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
@@ -14,12 +16,53 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// 키보드 정보와 OS 배열, 조명 상태를 출력합니다
+    /// Show the keyboard, its OS layout and its lights
     Status,
-    /// OS 배열을 출력하거나, Fn+A(win)와 Fn+S(mac)처럼 전환합니다
-    Os { os: Option<Os> },
-    /// 조명 상태를 출력하거나, 밝기는 그대로 두고 모든 조명 영역을 켜고 끕니다
-    Light { state: Option<Switch> },
+    /// Read or switch the OS layout, as Fn+A (win) and Fn+S (mac) do
+    #[command(subcommand)]
+    Os(OsCommand),
+    /// Read or switch the lights without changing their brightness, effect or color
+    #[command(subcommand)]
+    Light(LightCommand),
+    /// Read or remap the keys stored on the keyboard
+    #[command(subcommand)]
+    Key(KeyCommand),
+}
+
+#[derive(Subcommand)]
+enum OsCommand {
+    /// Print the current OS layout
+    Get,
+    /// Switch to the Windows or macOS layout
+    Set { os: Os },
+}
+
+#[derive(Subcommand)]
+enum LightCommand {
+    /// Print whether each light zone is on
+    Get,
+    /// Turn every light zone on or off
+    Set { state: Switch },
+}
+
+#[derive(Subcommand)]
+enum KeyCommand {
+    /// Print the key at a position, such as base:15 or fn:0,15
+    Get { position: Position },
+    /// Store a key at a position, such as `LCtrl+LGui+Q` or `VolumeIncrement`
+    Set {
+        position: Position,
+        key: Key,
+        /// Overwrite a vendor function key, such as Fn or a Bluetooth switch
+        #[arg(long)]
+        force: bool,
+    },
+    /// Restore the factory key at a position
+    Reset { position: Position },
+    /// Print every assigned key of a layer: base, fn, 2 or 3
+    List { layer: Layer },
+    /// Print the key names `key set` accepts
+    Names,
 }
 
 #[derive(Clone, Copy, PartialEq, ValueEnum)]
@@ -28,8 +71,40 @@ enum Switch {
     Off,
 }
 
-fn main() -> Result<()> {
-    let cli = Cli::parse();
+fn main() -> ExitCode {
+    let Err(error) = run(Cli::parse()) else {
+        return ExitCode::SUCCESS;
+    };
+
+    // A reader that stops early, like `head`, closes the pipe; that is not a failure of pmoctl.
+    if error
+        .downcast_ref::<io::Error>()
+        .is_some_and(|error| error.kind() == io::ErrorKind::BrokenPipe)
+    {
+        return ExitCode::SUCCESS;
+    }
+
+    eprintln!("error: {error:#}");
+    ExitCode::FAILURE
+}
+
+fn run(cli: Cli) -> Result<()> {
+    let mut out = io::stdout().lock();
+
+    if let Command::Key(KeyCommand::Names) = cli.command {
+        writeln!(out, "Keyboard keys, which combine with modifiers as LCtrl+LGui+Q:")?;
+        for name in Key::keyboard_names() {
+            writeln!(out, "  {name}")?;
+        }
+
+        writeln!(out, "Media keys, which take no modifiers:")?;
+        for name in Key::consumer_names() {
+            writeln!(out, "  {name}")?;
+        }
+
+        return Ok(());
+    }
+
     let keyboard = Keyboard::open()?;
 
     match cli.command {
@@ -37,39 +112,61 @@ fn main() -> Result<()> {
             let settings = keyboard.settings()?;
             let Keyboard { name, info, .. } = &keyboard;
 
-            println!("{name} ({:04X}:{:04X})", info.vendor_id, info.product_id);
-            println!("{:<10}{:#06X}, protocol {}", "firmware", info.firmware, info.protocol);
-            println!("{:<10}{}", "os", settings.os()?);
+            writeln!(out, "{name} ({:04X}:{:04X})", info.vendor_id, info.product_id)?;
+            writeln!(out, "{:<10}{}, protocol {}", "firmware", info.firmware, info.protocol)?;
+            writeln!(out, "{:<10}{}", "os", settings.os()?)?;
 
-            for zone in Zone::ALL {
-                println!(
-                    "{:<10}{}",
-                    zone.to_string(),
-                    if settings.light(zone) { "on" } else { "off" }
-                );
+            for &zone in &info.zones {
+                let state = if settings.light(zone) { "on" } else { "off" };
+                writeln!(out, "{:<10}{state}", zone.to_string())?;
             }
         }
 
-        Command::Os { os: None } => println!("{}", keyboard.settings()?.os()?),
-        Command::Os { os: Some(os) } => keyboard.update(|settings| settings.set_os(os))?,
+        Command::Os(OsCommand::Get) => writeln!(out, "{}", keyboard.settings()?.os()?)?,
+        Command::Os(OsCommand::Set { os }) => keyboard.update(|settings| settings.set_os(os))?,
 
-        Command::Light { state: None } => {
+        Command::Light(LightCommand::Get) => {
             let settings = keyboard.settings()?;
 
-            for zone in Zone::ALL {
-                println!(
-                    "{:<10}{}",
-                    zone.to_string(),
-                    if settings.light(zone) { "on" } else { "off" }
-                );
+            for &zone in &keyboard.info.zones {
+                let state = if settings.light(zone) { "on" } else { "off" };
+                writeln!(out, "{:<10}{state}", zone.to_string())?;
             }
         }
 
-        Command::Light { state: Some(state) } => keyboard.update(|settings| {
-            for zone in Zone::ALL {
+        Command::Light(LightCommand::Set { state }) => keyboard.update(|settings| {
+            for &zone in &keyboard.info.zones {
                 settings.set_light(zone, state == Switch::On);
             }
         })?,
+
+        Command::Key(KeyCommand::Get { position }) => writeln!(out, "{}", keyboard.key(position)?)?,
+
+        Command::Key(KeyCommand::Set { position, key, force }) => {
+            let current = keyboard.key(position)?;
+            if let Key::Other(_) = current
+                && !force
+            {
+                bail!("{position} holds {current}, which pmoctl cannot name; pass --force to overwrite it");
+            }
+
+            keyboard.set_key(position, key)?;
+        }
+
+        Command::Key(KeyCommand::Reset { position }) => {
+            let factory = keyboard.factory_key(position)?;
+            keyboard.set_key(position, factory)?;
+        }
+
+        Command::Key(KeyCommand::List { layer }) => {
+            for (slot, key) in keyboard.layer(layer)?.into_iter().enumerate() {
+                if key != Key::None {
+                    writeln!(out, "{:<9}{key}", format!("{layer}:{slot}"))?;
+                }
+            }
+        }
+
+        Command::Key(KeyCommand::Names) => unreachable!("handled before opening the keyboard"),
     }
 
     Ok(())

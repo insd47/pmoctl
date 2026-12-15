@@ -11,6 +11,8 @@ repository = "https://github.com/insd47/pmoctl"
 anyhow = "=1.0.105"
 clap = { version = "=4.6.10", features = ["derive"] }
 hidapi = { version = "=2.6.7", features = ["macos-shared-device"] }
+rmk-types = "=0.4.0"
+serde = "=1.0.230"
 
 [lints.clippy]
 redundant_pub_crate = "warn"
